@@ -1,4 +1,4 @@
-name: Node.js AWS EC2 CI/CD
+name: Node.js AWS EC2 CI/CD Pipeline
 
 on:
   push:
@@ -12,36 +12,55 @@ permissions:
 
 jobs:
   build-and-deploy:
+
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Code
+
+      # Step 1: Checkout Code
+      - name: Checkout GitHub Repository
         uses: actions/checkout@v4
 
-      - name: Check Project Structure
-        run: |
-          pwd
-          ls -la
-          ls -la nodejs-ec2-git-actions
-
-      - name: Setup Node.js
+      # Step 2: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
+      # Step 3: Install Dependencies
       - name: Install Dependencies
         working-directory: nodejs-ec2-git-actions
-        run: npm install
+        run: npm ci
 
-      - name: Run Tests
+      # Step 4: Run Tests
+      - name: Run Application Tests
         working-directory: nodejs-ec2-git-actions
         run: npm test
 
-      - name: Create Deployment ZIP
+      # Step 5: Create Deployment Package
+      - name: Create ZIP Package
         run: |
           cd nodejs-ec2-git-actions
           zip -r ../deploy.zip . -x "node_modules/*"
 
+      # Step 6: Configure SSH
+      - name: Configure SSH Key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+          ssh-keygen -y -f ~/.ssh/ec2_key > /dev/null
+
+      # Step 7: Test EC2 Connection
+      - name: Test EC2 SSH Connection
+        run: |
+          ssh -i ~/.ssh/ec2_key \
+            -o StrictHostKeyChecking=no \
+            -o ConnectTimeout=30 \
+            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} \
+            "whoami"
+
+      # Step 8: Copy ZIP to EC2
       - name: Copy Application to EC2
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -51,16 +70,24 @@ jobs:
           port: 22
           source: deploy.zip
           target: /home/ec2-user/
+          timeout: 60s
+          command_timeout: 5m
 
-      - name: Deploy Application
+      # Step 9: Deploy Application
+      - name: Deploy Node.js Application
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USERNAME }}
           key: ${{ secrets.EC2_SSH_KEY }}
           port: 22
+          timeout: 60s
+          command_timeout: 5m
+
           script: |
             set -e
+
+            echo "Starting Deployment..."
 
             APP_DIR="/home/ec2-user/nodejs-website"
 
@@ -72,14 +99,20 @@ jobs:
 
             cd "$APP_DIR"
 
+            echo "Installing Production Dependencies..."
+
             npm ci --omit=dev
 
+            echo "Starting Application..."
+
             if pm2 describe nodejs-website >/dev/null 2>&1; then
-              pm2 restart nodejs-website
+                pm2 restart nodejs-website --update-env
             else
-              pm2 start server.js --name nodejs-website
+                pm2 start server.js --name nodejs-website
             fi
 
             pm2 save
 
-            echo "Deployment Successful!"
+            echo "Deployment Completed Successfully!"
+
+            pm2 status
