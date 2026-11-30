@@ -18,10 +18,9 @@ app.get("/api/health", (req, res) => {
 
 app.get("/api/info", (req, res) => {
     res.json({
-        application: "Node.js EC2 GitHub Actions CI/CD",
+        application: "Node.js EC2 CI/CD",
         developer: "Ganesh Folane",
         platform: "AWS EC2",
-        runtime: "Node.js",
         deployment: "GitHub Actions"
     });
 });

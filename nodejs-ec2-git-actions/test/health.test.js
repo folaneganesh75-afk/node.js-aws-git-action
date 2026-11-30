@@ -1,11 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-
 const app = require("../server");
 
 test("Health API returns UP status", async () => {
 
     const server = app.listen(0, "127.0.0.1");
+
+    await new Promise((resolve) => {
+        server.once("listening", resolve);
+    });
 
     try {
         const address = server.address();
@@ -21,11 +24,10 @@ test("Health API returns UP status", async () => {
         assert.ok(data.message);
 
     } finally {
-        await new Promise((resolve, reject) => {
-            server.close(error => {
-                if (error) reject(error);
-                else resolve();
+        if (server.listening) {
+            await new Promise((resolve) => {
+                server.close(() => resolve());
             });
-        });
+        }
     }
 });
